@@ -1,0 +1,156 @@
+const Project = require('../models/Project');
+const ProcessingJob = require('../models/ProcessingJob');
+const OutputFile = require('../models/OutputFile');
+const AppError = require('../utils/AppError');
+const { AUDIO_OPERATIONS, OPERATION_TYPES, JOB_STATUS } = require('../constants/media');
+const { getVocalSeparationStatus } = require('../services/audio/vocal-separation.service');
+const { getAvailableCapabilities } = require('../services/video/ffmpeg.service');
+const jobQueue = require('../services/processing/job-queue.service');
+
+exports.getAudioCapabilities = async (req, res, next) => {
+  try {
+    const [ffmpegCaps, vocalSeparation] = await Promise.all([
+      getAvailableCapabilities(),
+      Promise.resolve(getVocalSeparationStatus()),
+    ]);
+
+    res.json({
+      success: true,
+      vocalSeparation,
+      supportedAudioFormats: ffmpegCaps.audioFormats,
+      supportedVideoFormats: ffmpegCaps.videoFormats,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.processAudio = async (req, res, next) => {
+  try {
+    const {
+      projectId,
+      operations,
+      noiseIntensity = 'medium',
+      outputVideoFormat = 'mp4',
+      outputAudioFormat = 'mp3',
+      audioBitrate = '192k',
+      preserveQuality = true,
+      preserveResolution = true,
+      recombineVideo = true,
+      outputFilename = '',
+    } = req.body;
+
+    const project = await Project.findOne({ _id: projectId, userId: req.user._id });
+    if (!project) {
+      return next(new AppError('Project not found.', 404, 'PROJECT_NOT_FOUND'));
+    }
+
+    // Validate mutually exclusive operations
+    if (operations.includes(AUDIO_OPERATIONS.REMOVE_ALL_AUDIO) && operations.length > 1) {
+      return next(
+        new AppError(
+          'Remove All Audio cannot be combined with other audio operations.',
+          400,
+          'MUTUALLY_EXCLUSIVE_OPERATIONS'
+        )
+      );
+    }
+
+    const wantsRemoveVocals = operations.includes(AUDIO_OPERATIONS.REMOVE_VOCALS);
+    const wantsKeepVocals =
+      operations.includes(AUDIO_OPERATIONS.KEEP_VOCALS_ONLY) ||
+      operations.includes(AUDIO_OPERATIONS.REMOVE_BACKGROUND_MUSIC);
+
+    if (wantsRemoveVocals && wantsKeepVocals) {
+      return next(
+        new AppError(
+          'Cannot combine "Remove Vocals" with "Keep Vocals Only" or "Remove Background Music".',
+          400,
+          'MUTUALLY_EXCLUSIVE_OPERATIONS'
+        )
+      );
+    }
+
+    if (wantsRemoveVocals || wantsKeepVocals) {
+      const aiStatus = getVocalSeparationStatus();
+      if (!aiStatus.available) {
+        return next(new AppError(aiStatus.message, 503, 'VOCAL_SEPARATION_UNAVAILABLE'));
+      }
+    }
+
+    if (!operations.includes(AUDIO_OPERATIONS.REMOVE_ALL_AUDIO) && !project.hasAudio) {
+      return next(
+        new AppError(
+          'This video has no audio track. You can only use Frame Extractor or Remove All Audio.',
+          400,
+          'NO_AUDIO_STREAM'
+        )
+      );
+    }
+
+    const job = await ProcessingJob.create({
+      userId: req.user._id,
+      projectId: project._id,
+      operationType: OPERATION_TYPES.AUDIO_PROCESS,
+      processingOptions: {
+        operations,
+        noiseIntensity,
+        outputVideoFormat,
+        outputAudioFormat,
+        audioBitrate,
+        preserveQuality,
+        preserveResolution,
+        recombineVideo,
+        outputFilename,
+      },
+      status: JOB_STATUS.QUEUED,
+      progress: 0,
+      statusMessage: 'Queued for audio processing',
+    });
+
+    jobQueue.enqueue(job._id);
+
+    res.status(202).json({
+      success: true,
+      job,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.getAudioJobStatus = async (req, res, next) => {
+  try {
+    const job = await ProcessingJob.findOne({
+      _id: req.params.jobId,
+      userId: req.user._id,
+    });
+    if (!job) {
+      return next(new AppError('Processing job not found.', 404, 'JOB_NOT_FOUND'));
+    }
+    res.json({ success: true, job });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.getAudioJobResults = async (req, res, next) => {
+  try {
+    const job = await ProcessingJob.findOne({
+      _id: req.params.jobId,
+      userId: req.user._id,
+    });
+    if (!job) {
+      return next(new AppError('Processing job not found.', 404, 'JOB_NOT_FOUND'));
+    }
+
+    const files = await OutputFile.find({
+      jobId: job._id,
+      userId: req.user._id,
+    }).sort({ createdAt: 1 });
+
+    res.json({ success: true, job, files });
+  } catch (err) {
+    next(err);
+  }
+};

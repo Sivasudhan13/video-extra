@@ -1,0 +1,13 @@
+{
+  "name": "video-processing-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production-ready MERN Video Processing Studio with FFmpeg, Sharp, and Socket.IO",
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "start:backend": "npm --prefix backend start",
+    "build:frontend": "npm --prefix frontend run build"
+  }
+}
