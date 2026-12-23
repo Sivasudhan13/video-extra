@@ -31,6 +31,8 @@ import StatusBadge from '../components/common/StatusBadge';
 import { formatBytes, formatDuration, parseTimestampInput } from '../utils/formatters';
 
 const INTERVAL_PRESETS = [
+  { label: 'Every 0.1s', value: 0.1 },
+  { label: 'Every 0.25s', value: 0.25 },
   { label: 'Every 0.5s', value: 0.5 },
   { label: 'Every 1s', value: 1 },
   { label: 'Every 2s', value: 2 },
