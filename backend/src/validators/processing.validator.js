@@ -80,8 +80,16 @@ const exportCreateValidator = [
     .withMessage('ZIP compression level must be between 0 and 9.'),
 ];
 
+const adjustVolumeValidator = [
+  body('fileId').isMongoId().withMessage('Valid fileId is required.'),
+  body('volume')
+    .isFloat({ min: 0, max: 2 })
+    .withMessage('Volume multiplier must be between 0 and 2.'),
+];
+
 module.exports = {
   audioProcessValidator,
   frameExtractValidator,
   exportCreateValidator,
+  adjustVolumeValidator,
 };

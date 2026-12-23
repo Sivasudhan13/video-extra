@@ -108,6 +108,7 @@ export default function VocalRemover() {
   const [submitting, setSubmitting] = useState(false);
   const [originalAudioUrl, setOriginalAudioUrl] = useState(null);
   const [processedAudioUrl, setProcessedAudioUrl] = useState(null);
+  const [audioTracks, setAudioTracks] = useState([]);
   const [exportOpen, setExportOpen] = useState(false);
 
   useEffect(() => {
@@ -167,15 +168,31 @@ export default function VocalRemover() {
       const files = data.files || [];
       setOutputFiles(files);
 
-      const origFile = files.find((f) => f.category === 'original_audio');
-      const procFile = files.find((f) => f.category === 'processed_audio');
+      const audioCategories = [
+        { category: 'original_audio', label: 'Original' },
+        { category: 'processed_audio', label: 'Processed Audio' },
+        { category: 'isolated_vocals', label: 'Vocals Only' },
+        { category: 'instrumental_track', label: 'Instrumental' },
+      ];
 
-      if (origFile) {
-        exportService.fetchFileBlobUrl(origFile._id).then(setOriginalAudioUrl).catch(() => {});
+      const loadedTracks = [];
+      for (const item of audioCategories) {
+        const match = files.find((f) => f.category === item.category);
+        if (match) {
+          const url = await exportService.fetchFileBlobUrl(match._id).catch(() => null);
+          if (url) {
+            loadedTracks.push({
+              key: item.category,
+              label: item.label,
+              url,
+              file: match,
+            });
+            if (item.category === 'original_audio') setOriginalAudioUrl(url);
+            if (item.category === 'processed_audio') setProcessedAudioUrl(url);
+          }
+        }
       }
-      if (procFile) {
-        exportService.fetchFileBlobUrl(procFile._id).then(setProcessedAudioUrl).catch(() => {});
-      }
+      setAudioTracks(loadedTracks);
     } catch (_) {
       // Ignore
     }
@@ -221,6 +238,7 @@ export default function VocalRemover() {
     setOutputFiles([]);
     setOriginalAudioUrl(null);
     setProcessedAudioUrl(null);
+    setAudioTracks([]);
 
     try {
       const data = await audioService.process({
@@ -582,11 +600,12 @@ export default function VocalRemover() {
         </section>
       )}
 
-      {/* Before/After Audio Waveform Preview */}
-      {(originalAudioUrl || processedAudioUrl) && (
+      {/* Before/After Audio Waveform Preview & Volume Mixer */}
+      {(audioTracks.length > 0 || originalAudioUrl || processedAudioUrl) && (
         <AudioWaveformCompare
           originalUrl={originalAudioUrl}
           processedUrl={processedAudioUrl}
+          audioTracks={audioTracks}
         />
       )}
 

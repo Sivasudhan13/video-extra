@@ -1,10 +1,16 @@
+const fs = require('fs');
+const path = require('path');
 const Project = require('../models/Project');
 const ProcessingJob = require('../models/ProcessingJob');
 const OutputFile = require('../models/OutputFile');
 const AppError = require('../utils/AppError');
+const env = require('../config/env');
 const { AUDIO_OPERATIONS, OPERATION_TYPES, JOB_STATUS } = require('../constants/media');
 const { getVocalSeparationStatus } = require('../services/audio/vocal-separation.service');
-const { getAvailableCapabilities } = require('../services/video/ffmpeg.service');
+const { getAvailableCapabilities, runFfmpegCommand } = require('../services/video/ffmpeg.service');
+const { buildAudioOutputOptions } = require('../services/audio/audio-conversion.service');
+const { ensureDir, safeUnlink, generateSafeFilename } = require('../utils/fileUtils');
+const { isS3Enabled, downloadObjectToFile } = require('../services/storage/object-storage.service');
 const jobQueue = require('../services/processing/job-queue.service');
 
 exports.getAudioCapabilities = async (req, res, next) => {
@@ -151,6 +157,76 @@ exports.getAudioJobResults = async (req, res, next) => {
 
     res.json({ success: true, job, files });
   } catch (err) {
+    next(err);
+  }
+};
+
+exports.adjustAudioVolume = async (req, res, next) => {
+  const tempFiles = [];
+  try {
+    const { fileId, volume } = req.body;
+    const vol = Math.min(2, Math.max(0, Number(volume)));
+
+    const outputFile = await OutputFile.findOne({
+      _id: fileId,
+      userId: req.user._id,
+    }).select('+filePath +storageKey');
+
+    if (!outputFile) {
+      return next(new AppError('Audio file not found or access denied.', 404, 'FILE_NOT_FOUND'));
+    }
+
+    await ensureDir(env.tempDir);
+    let sourcePath = outputFile.filePath;
+
+    if (!fs.existsSync(sourcePath)) {
+      if (isS3Enabled() && outputFile.storageKey) {
+        sourcePath = path.join(env.tempDir, generateSafeFilename(`.${outputFile.format}`));
+        await downloadObjectToFile(outputFile.storageKey, sourcePath);
+        tempFiles.push(sourcePath);
+      } else {
+        return next(new AppError('Audio file is no longer available.', 404, 'FILE_EXPIRED'));
+      }
+    }
+
+    const adjustedPath = path.join(env.tempDir, generateSafeFilename(`.${outputFile.format}`));
+    tempFiles.push(adjustedPath);
+
+    await runFfmpegCommand((cmd) => {
+      cmd
+        .input(sourcePath)
+        .audioFilters(`volume=${vol.toFixed(2)}`)
+        .outputOptions(buildAudioOutputOptions(outputFile.format, '192k'))
+        .output(adjustedPath);
+    });
+
+    const stat = await fs.promises.stat(adjustedPath);
+    const pctLabel = vol === 0 ? 'muted' : `vol_${Math.round(vol * 100)}pct`;
+    const ext = path.extname(outputFile.fileName) || `.${outputFile.format}`;
+    const base = path.basename(outputFile.fileName, ext);
+    const downloadName = `${base}_${pctLabel}${ext}`;
+
+    res.setHeader('Content-Type', outputFile.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+    res.setHeader('Content-Length', stat.size);
+
+    const stream = fs.createReadStream(adjustedPath);
+    const cleanup = async () => {
+      for (const f of tempFiles) {
+        await safeUnlink(f);
+      }
+    };
+    res.on('finish', cleanup);
+    res.on('close', cleanup);
+    stream.on('error', async (err) => {
+      await cleanup();
+      next(err);
+    });
+    stream.pipe(res);
+  } catch (err) {
+    for (const f of tempFiles) {
+      await safeUnlink(f);
+    }
     next(err);
   }
 };

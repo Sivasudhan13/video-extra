@@ -43,6 +43,16 @@ export const audioService = {
   process: (payload) => api.post('/audio/process', payload).then((r) => r.data),
   getStatus: (jobId) => api.get(`/audio/${jobId}/status`).then((r) => r.data),
   getResults: (jobId) => api.get(`/audio/${jobId}/results`).then((r) => r.data),
+  downloadAdjustedVolume: async (fileId, volume, fallbackName = 'adjusted_audio.mp3') => {
+    const res = await api.post(
+      '/audio/adjust-volume',
+      { fileId, volume },
+      { responseType: 'blob' }
+    );
+    const disposition = res.headers['content-disposition'] || '';
+    const match = disposition.match(/filename="([^"]+)"/);
+    triggerBlobDownload(res.data, match?.[1] || fallbackName);
+  },
 };
 
 export const frameService = {

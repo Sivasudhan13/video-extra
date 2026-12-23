@@ -12,6 +12,7 @@ import {
   Archive,
   ChevronLeft,
   ChevronRight,
+  Play,
 } from 'lucide-react';
 import {
   frameService,
@@ -25,6 +26,7 @@ import { useToast } from '../context/ToastContext';
 import VideoDropzone from '../components/upload/VideoDropzone';
 import VideoPlayer from '../components/video/VideoPlayer';
 import ExportModal from '../components/export/ExportModal';
+import FrameSlideshowModal from '../components/frames/FrameSlideshowModal';
 import StatusBadge from '../components/common/StatusBadge';
 import { formatBytes, formatDuration, parseTimestampInput } from '../utils/formatters';
 
@@ -165,6 +167,7 @@ export default function FrameExtractor() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [timestampFilter, setTimestampFilter] = useState('');
   const [exportOpen, setExportOpen] = useState(false);
+  const [slideshowOpen, setSlideshowOpen] = useState(false);
 
   useEffect(() => {
     projectService
@@ -730,6 +733,14 @@ export default function FrameExtractor() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    onClick={() => setSlideshowOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[#A78BFA] hover:bg-[#8B5CF6] text-white shadow-xs transition"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    Slide
+                  </button>
+                  <button
+                    type="button"
                     onClick={selectAll}
                     className="px-3 py-1.5 rounded-xl text-xs font-medium border border-[#E8E7ED] dark:border-[#2E2B38] hover:bg-[#FAF9FC] dark:hover:bg-[#24212B]"
                   >
@@ -821,6 +832,12 @@ export default function FrameExtractor() {
         project={project}
         files={frames}
         selectedIds={selectedIds}
+      />
+
+      <FrameSlideshowModal
+        open={slideshowOpen}
+        onClose={() => setSlideshowOpen(false)}
+        frames={filteredFrames}
       />
     </div>
   );
